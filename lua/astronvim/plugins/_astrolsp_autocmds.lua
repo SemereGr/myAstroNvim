@@ -1,9 +1,11 @@
 local function formatting_enabled(client)
   local formatting_disabled = vim.tbl_get(require("astrolsp").config, "formatting", "disabled")
-  return require("astrolsp.utils").supports_method(client, "textDocument/formatting")
+  return client:supports_method "textDocument/formatting"
     and formatting_disabled ~= true
     and not vim.tbl_contains(formatting_disabled, client.name)
 end
+
+local signature_help_triggered = false
 
 return {
   "AstroNvim/astrolsp",
@@ -17,16 +19,19 @@ return {
       },
     },
     autocmds = {
-      lsp_codelens_refresh = {
-        cond = "textDocument/codeLens",
-        {
-          event = { "TextChanged", "InsertLeave", "BufEnter" },
-          desc = "Refresh codelens (buffer)",
-          callback = function(args)
-            if require("astrolsp").config.features.codelens then vim.lsp.codelens.refresh { bufnr = args.buf } end
-          end,
-        },
-      },
+      -- TODO: remove autocommand when dropping support for Neovim v0.11
+      lsp_codelens_refresh = not vim.lsp.codelens.enable
+          and {
+            cond = "textDocument/codeLens",
+            {
+              event = { "TextChanged", "InsertLeave", "BufEnter" },
+              desc = "Refresh codelens (buffer)",
+              callback = function(args)
+                if require("astrolsp").config.features.codelens then vim.lsp.codelens.refresh { bufnr = args.buf } end
+              end,
+            },
+          }
+        or false,
       lsp_auto_signature_help = {
         cond = "textDocument/signatureHelp",
         {
@@ -40,22 +45,19 @@ return {
               local retrigger = vim.b[args.buf].signature_help_retriggerCharacters or {}
               local pos = vim.api.nvim_win_get_cursor(0)[2]
               local cur_char = vim.api.nvim_get_current_line():sub(pos, pos)
-              if
-                vim.g.signature_help_triggered and (cur_char:match "%s" or retrigger[cur_char])
-                or trigger[cur_char]
-              then
-                vim.g.signature_help_triggered = true
+              if signature_help_triggered and (cur_char:match "%s" or retrigger[cur_char]) or trigger[cur_char] then
+                signature_help_triggered = true
                 vim.lsp.buf.signature_help()
                 return
               end
             end
-            vim.g.signature_help_triggered = false
+            signature_help_triggered = false
           end,
         },
         {
           event = "InsertLeave",
           desc = "Clear automatic signature help internals when leaving insert",
-          callback = function() vim.g.signature_help_triggered = false end,
+          callback = function() signature_help_triggered = false end,
         },
       },
       lsp_auto_format = {
